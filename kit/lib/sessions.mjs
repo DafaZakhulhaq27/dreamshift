@@ -49,8 +49,12 @@ function codexContext(text) {
   return payload?.page_id === null && Object.values(payload).every(value => value === null)
 }
 
-/** A Claude Code user line that is not the person's own words (command output, reminders, interrupt notes). */
-const CLAUDE_NOISE = /^\s*(<command-name>|<command-message>|<local-command-stdout>|<local-command-caveat>|<system-reminder>|\[Request interrupted)/
+/** A Claude Code user line that is not the person's own words (command output, background task notes, reminders,
+ *  interrupt notes). */
+const CLAUDE_NOISE = /^\s*(<command-name>|<command-message>|<local-command-stdout>|<local-command-stderr>|<local-command-caveat>|<bash-stdout>|<bash-stderr>|<task-notification>|<system-reminder>|\[Request interrupted)/
+
+/** A `!` command the person ran: Claude Code saves it in tags, with its output after it in the same line. */
+const CLAUDE_BANG = /^<bash-input>([\s\S]*?)<\/bash-input>/
 
 /** `s` cut to `n` UTF-16 units with …, never between the two halves of an emoji: the half shows as a broken character
  *  in the list and the imported chat (inboxsync.mjs `cutText` and web/imagerefs.ts `clip` are the same rule). */
@@ -68,7 +72,7 @@ const MAX_HEAD = 32 * 1024 * 1024
 const hasWords = (e) => {
   const m = e?.type === 'user' && !e.isSidechain && !e.isMeta && !e.isCompactSummary ? e.message : e?.payload?.role === 'user' ? e.payload : null
   const text = textOf(m?.content).trim()
-  return !!text && !CLAUDE_NOISE.test(text) && !codexContext(text)
+  return !!text && !CLAUDE_NOISE.test(text) && !CLAUDE_BANG.test(text) && !codexContext(text)
 }
 
 /** The first and last `n` bytes of a file as lines (a transcript can be hundreds of MB; the list needs only its
@@ -151,20 +155,24 @@ export function readClaude(lines, id) {
     if (!cwd && typeof e.cwd === 'string') cwd = e.cwd
     const at = Date.parse(e.timestamp ?? '') || 0
     if (at > last) last = at
-    const text = textOf(e.message?.content).trim()
+    let text = textOf(e.message?.content).trim()
     if (!text) continue
     if (e.type === 'user' && CLAUDE_NOISE.test(text)) continue
+    const bang = e.type === 'user' ? CLAUDE_BANG.exec(text) : null
+    if (bang) text = `! ${bang[1].trim()}`
     const role = e.type === 'user' ? 'user' : 'assistant'
     // One assistant answer arrives as several lines (text, tools, text): join its texts.
     const prev = messages[messages.length - 1]
     if (role === 'assistant' && prev?.role === 'assistant') prev.text += `\n\n${text}`
     else messages.push({ role, text, at })
-    if (role === 'user' && !first) first = text
+    // A `!` command names the session only when the person typed nothing else.
+    if (role === 'user' && !bang && !first) first = text
   }
   if (entry && entry.startsWith('sdk')) return null
-  if (!messages.some((m) => m.role === 'user')) return null
+  const asked = messages.find((m) => m.role === 'user')
+  if (!asked) return null
   return {
-    meta: { engine: 'claude', id, cwd, title: oneLine(title || summary || first || 'Claude Code session'), at: last, messages: messages.length },
+    meta: { engine: 'claude', id, cwd, title: oneLine(title || summary || first || asked.text), at: last, messages: messages.length },
     messages,
   }
 }
