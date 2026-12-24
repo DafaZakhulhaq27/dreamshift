@@ -349,3 +349,14 @@ test('Claude Code: background task notes and command output are not the person\'
   assert.deepEqual(r.messages.map((m) => m.text), ['Fix the login test'])
   assert.equal(r.meta.title, 'Fix the login test')
 })
+
+test('Claude Code: a slash command with words after it is the person\'s message; built-in and bare commands are not', () => {
+  const u = (content) => j({ type: 'user', entrypoint: 'cli', cwd: '/x', message: { role: 'user', content } })
+  const r = readClaude([
+    u('<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>check the retry logic</command-args>'),
+    u('<command-message>init</command-message>\n<command-name>/init</command-name>'),
+    u('<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args>opus</command-args>'),
+  ], 'aaaaaaaa-1111')
+  assert.deepEqual(r?.messages.map((m) => m.text), ['/review check the retry logic'])
+  assert.equal(r.meta.title, '/review check the retry logic')
+})

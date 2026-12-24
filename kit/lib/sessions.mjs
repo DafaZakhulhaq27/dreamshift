@@ -53,6 +53,14 @@ function codexContext(text) {
  *  interrupt notes). */
 const CLAUDE_NOISE = /^\s*(<command-name>|<command-message>|<local-command-stdout>|<local-command-stderr>|<local-command-caveat>|<bash-input>|<bash-stdout>|<bash-stderr>|<task-notification>|<system-reminder>|\[Request interrupted)/
 
+/** A slash command that sends a prompt, with words after it, as the person typed it (`/review the retry logic`); any
+ *  other text as it is. Claude Code writes `<command-message>` first for those and `<command-name>` first for its
+ *  built-in ones (`/model opus`), which ask nothing of the agent. */
+const slashCommand = (text) => {
+  const m = /^<command-message>[\s\S]*?<command-name>([^<]*)<\/command-name>\s*<command-args>([\s\S]*)<\/command-args>/.exec(text)
+  return m && m[2].trim() ? `${m[1]} ${m[2].trim()}` : text
+}
+
 /** `s` cut to `n` UTF-16 units with …, never between the two halves of an emoji: the half shows as a broken character
  *  in the list and the imported chat (inboxsync.mjs `cutText` and web/imagerefs.ts `clip` are the same rule). */
 const clip = (s, n = MAX_TEXT) => {
@@ -68,7 +76,7 @@ const MAX_HEAD = 32 * 1024 * 1024
 /** Whether an entry holds words the person wrote. */
 const hasWords = (e) => {
   const m = e?.type === 'user' && !e.isSidechain && !e.isMeta && !e.isCompactSummary ? e.message : e?.payload?.role === 'user' ? e.payload : null
-  const text = textOf(m?.content).trim()
+  const text = slashCommand(textOf(m?.content).trim())
   return !!text && !CLAUDE_NOISE.test(text) && !codexContext(text)
 }
 
@@ -152,7 +160,8 @@ export function readClaude(lines, id) {
     if (!cwd && typeof e.cwd === 'string') cwd = e.cwd
     const at = Date.parse(e.timestamp ?? '') || 0
     if (at > last) last = at
-    const text = textOf(e.message?.content).trim()
+    const raw = textOf(e.message?.content).trim()
+    const text = e.type === 'user' ? slashCommand(raw) : raw
     if (!text) continue
     if (e.type === 'user' && CLAUDE_NOISE.test(text)) continue
     const role = e.type === 'user' ? 'user' : 'assistant'

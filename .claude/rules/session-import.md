@@ -22,3 +22,5 @@ See also: `first-start-tour`, `computer-channel`, `providers-engines`.
 When Claude Code has several copies of a session, opening it starts with the newest copy and tries the next one if that transcript cannot be imported. Covered by kit/test/sessions.test.mjs.
 
 Of a Claude Code session only the person's own words count: command output (`<bash-input>`, `<bash-stdout>`, `<local-command-stderr>`, …) and background task notes (`<task-notification>`) are left out.
+
+A Claude Code slash command that sends a prompt (`<command-message>` comes first) with words after it counts as the person's message, `/name words`; built-in commands and bare commands stay left out.
